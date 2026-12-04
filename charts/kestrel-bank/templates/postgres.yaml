@@ -1,0 +1,53 @@
+{{- if .Values.database.inCluster.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: kestrel-postgres
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  selector: { app: kestrel-postgres }
+  ports:
+    - name: tcp-postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kestrel-postgres
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  serviceName: kestrel-postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: kestrel-postgres }
+  template:
+    metadata:
+      labels: { app: kestrel-postgres }
+      annotations:
+        sidecar.istio.io/inject: "false"   # plain TCP; the PIP and the migration job connect directly
+    spec:
+      securityContext: { fsGroup: 999 }
+      containers:
+        - name: postgres
+          image: {{ .Values.database.inCluster.image }}
+          ports: [{ containerPort: 5432, name: tcp-postgres }]
+          env:
+            - { name: POSTGRES_DB, value: {{ .Values.database.name | quote }} }
+            - { name: POSTGRES_USER, value: {{ .Values.database.adminUser | quote }} }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "kb.dbSecret" . }}, key: admin-password } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""] }
+            periodSeconds: 5
+          resources: {{- toYaml .Values.database.inCluster.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: {{ .Values.database.inCluster.storageClass }}
+        resources: { requests: { storage: {{ .Values.database.inCluster.storage }} } }
+{{- end }}

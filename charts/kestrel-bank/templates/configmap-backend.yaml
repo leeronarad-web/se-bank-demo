@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kestrel-backend
+  labels: {{- include "kb.labels" . | nindent 4 }}
+data:
+  COGNITO_ISSUER: {{ .Values.cognito.issuer | quote }}
+  COGNITO_TOKEN_ENDPOINT: {{ .Values.cognito.tokenEndpoint | quote }}
+  USER_CLIENT_IDS: {{ join "," .Values.cognito.userClientIds | quote }}
+  SERVICE_SCOPE: {{ .Values.cognito.serviceScope | quote }}
+  SERVICE_AUTH_MODE: cognito
+  SERVICE_URLS: {{ include "kb.serviceUrls" . | quote }}
+  AUTHZ_MODE: {{ .Values.authz.mode | quote }}
+  {{- with .Values.authz.enforceEdgesInApp }}
+  ENFORCE_EDGES_IN_APP: {{ . | quote }}
+  {{- end }}
+  PLAINID_RUNTIME_URL: {{ .Values.plainid.runtimeUrl | quote }}
+  PLAINID_AUTH_MODE: {{ .Values.plainid.authMode | quote }}
+  {{- if and .Values.plainid.clientId (not .Values.plainid.credentialsSecret) }}
+  PLAINID_CLIENT_ID: {{ .Values.plainid.clientId | quote }}
+  {{- end }}
+  PLAINID_ENTITY_TYPE: {{ .Values.plainid.entityType | quote }}
+  PLAINID_TYPE_ACTIONS: {{ .Values.plainid.types.actions | quote }}
+  PLAINID_TYPE_DATA_SCOPE: {{ .Values.plainid.types.dataScope | quote }}
+  PLAINID_TYPE_PII: {{ .Values.plainid.types.pii | quote }}
+  PLAINID_TYPE_APPROVAL: {{ .Values.plainid.types.approval | quote }}
+  LAB_ENABLED: {{ .Values.lab.enabled | quote }}
+  DB_HOST: {{ include "kb.dbHost" . | quote }}
+  DB_PORT: {{ include "kb.dbPort" . | quote }}
+  DB_NAME: {{ .Values.database.name | quote }}
+  DB_SSLMODE: {{ include "kb.dbSslmode" . | quote }}

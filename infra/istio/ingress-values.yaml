@@ -1,0 +1,16 @@
+# Values for the istio/gateway Helm chart (release name: istio-ingressgateway).
+# An internet-facing NLB terminates TLS with your ACM certificate and forwards
+# both 80 and 443 to the gateway's plain-HTTP listener.
+service:
+  type: LoadBalancer
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: external
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+    service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "443"
+    service.beta.kubernetes.io/aws-load-balancer-backend-protocol: tcp
+    # service.beta.kubernetes.io/aws-load-balancer-ssl-cert: set with --set-string (see the guide)
+  ports:
+    - { name: status-port, port: 15021, protocol: TCP, targetPort: 15021 }
+    - { name: http2, port: 80, protocol: TCP, targetPort: 80 }
+    - { name: https, port: 443, protocol: TCP, targetPort: 80 }

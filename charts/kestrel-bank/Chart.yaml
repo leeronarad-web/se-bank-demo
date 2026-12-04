@@ -1,0 +1,6 @@
+apiVersion: v2
+name: kestrel-bank
+description: Kestrel Bank demo (Python services, React frontend, Postgres) for testing PlainID authorization on Istio
+type: application
+version: 1.0.1
+appVersion: "1.0.1"

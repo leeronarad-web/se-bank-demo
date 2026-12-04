@@ -1,0 +1,41 @@
+# Copy to kestrel-sidecar.yaml, fill in, kubectl apply -f. Check apply says "configured".
+# The scope (Client ID below) uses Scope Auth Method = Authorization JWT, so no secret is
+# needed: the sidecar forwards the user's Cognito token (passIncomingJwt), which PlainID
+# validates against the scope's JWKS and maps to role/region/department.
+apiVersion: authz.plainid.io/v1
+kind: PlainidSidecar
+metadata:
+  name: kestrel-backend
+  namespace: kestrel
+spec:
+  workloadSelector:
+    labels:
+      plainid-authz: enabled          # set by the Kestrel chart: plainid.podLabels.plainid-authz=enabled
+  sidecarConfig:
+    matchers:
+      - match: /healthz
+        bypass: true
+      - match: /readyz
+        bypass: true
+      - match: /internal/*            # service-to-service; the app checks edges (authz.enforceEdgesInApp)
+        bypass: true
+    runtime:
+      plainidUrl: http://plainid-plainid-paa-runtime.plainid
+      clientId: <scope client id>
+      entityTypeid: User
+      passIncomingJwt: true
+      cacheTime: 5s
+      resourceTypes:
+        - name: bank_api              # asset = /api/<area>/..., action = HTTP method
+          assetPath: $.path[2]
+    jwt:
+      header: authorization
+      allowed:
+        - name: <cognito issuer>      # terraform output -raw oidc_issuer
+      userClaim: $.user.username[0]
+      validateJwt: true
+    mode:
+      decision: true
+      denyOnEmpty: true
+    logger:
+      logLevel: info

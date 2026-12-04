@@ -1,0 +1,8 @@
+# Copy to paa-platform-entities.yaml (keep out of git) and fill in.
+# An API client from your PlainID environment: Settings > API Credentials > Create Client.
+# pip2 exchanges it at <apiBaseUrl>/api/1.0/api-key/token for a token to read Platform assets.
+secretsMgmt:
+  extraEnv:
+    ENV_VAR_API_BASE_URL: "https://api.preprod.plainid.io"
+    ENV_VAR_PLAINID_PLATFORM_ENTITIES_CLIENTID: "<api client id>"
+    ENV_VAR_PLAINID_PLATFORM_ENTITIES_CLIENT_SECRET_KEY: "<api client secret>"

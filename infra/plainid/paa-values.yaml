@@ -1,0 +1,20 @@
+# Extra values for the PlainID PAA chart (hybrid). Use with --reuse-values or merge into your values.
+# The chart ships these unset or disabled; without them Platform assets fail with PIP_V2_ASSET errors.
+apiBaseUrl: https://api.preprod.plainid.io     # your tenant's API host (preprod tenant shown)
+
+pip2:
+  enabled: true          # serves POST /1.0/views/search (PIP v2) inside the cluster
+
+secretsMgmt:
+  enabled: true          # serves {{store=ENV_VAR,...}} references to pip2
+
+runtime:
+  extraEnv:
+    RUNTIME_CONFIG_PATH: /app/conf-custom/config-hybrid.json
+  extraVolumes:
+    - name: runtime-config
+      configMap:
+        name: paa-runtime-config      # created by make-runtime-config.sh
+  extraVolumeMounts:
+    - name: runtime-config
+      mountPath: /app/conf-custom

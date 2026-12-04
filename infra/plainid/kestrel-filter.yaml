@@ -1,0 +1,38 @@
+# Sends inbound HTTP on the Kestrel services' port 8000 to the PlainID sidecar (gRPC 127.0.0.1:50051).
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: plainid-authz
+  namespace: kestrel
+spec:
+  workloadSelector:
+    labels:
+      plainid-authz: enabled
+  configPatches:
+    - applyTo: HTTP_FILTER
+      match:
+        context: SIDECAR_INBOUND
+        listener:
+          portNumber: 8000
+          filterChain:
+            filter:
+              name: envoy.filters.network.http_connection_manager
+              subFilter:
+                name: envoy.filters.http.router
+      patch:
+        operation: INSERT_BEFORE
+        value:
+          name: envoy.ext_authz
+          typed_config:
+            '@type': type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
+            failure_mode_allow: false
+            transport_api_version: V3
+            grpc_service:
+              google_grpc:
+                target_uri: 127.0.0.1:50051
+                stat_prefix: ext_authz
+              timeout: 2s
+            with_request_body:
+              max_request_bytes: 1024
+              allow_partial_message: true
+              pack_as_bytes: true

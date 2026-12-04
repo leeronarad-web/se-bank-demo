@@ -1,0 +1,94 @@
+# Public host name of the app (must match the Cognito callback URL https://<host>/callback).
+host: bank.example.com
+
+image:
+  registry: ""            # e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com
+  tag: "1.0.1"
+  pullPolicy: IfNotPresent
+
+# Filled by scripts/cognito-to-helm.sh from the IdP Terraform outputs.
+cognito:
+  issuer: ""
+  tokenEndpoint: ""
+  hostedLoginBaseUrl: ""
+  uiClientId: ""
+  userClientIds: []        # app clients whose user tokens the API accepts (UI + test runner)
+  uiScopes: "openid email profile"
+  serviceScope: ""
+  # Secret with <service>-client-id and <service>-client-secret keys (created by the script).
+  serviceCredentialsSecret: kestrel-service-credentials
+
+authz:
+  mode: demo               # demo | plainid
+  # Leave empty to follow the mode: app checks service edges in demo mode, the mesh does in plainid mode.
+  enforceEdgesInApp: ""
+
+plainid:
+  runtimeUrl: ""           # e.g. http://plainid-plainid-paa-runtime.plainid/api/runtime
+  # Must match the scope's "Scope Auth Method" in PlainID:
+  #   jwt    = Authorization JWT (the user's Cognito token is the credential; no secret needed)
+  #   secret = Request's Secret (credentialsSecret must hold clientSecret)
+  authMode: jwt
+  clientId: ""             # the scope's Client ID (used when credentialsSecret is empty)
+  credentialsSecret: ""    # optional Secret with clientId and clientSecret keys
+  entityType: User
+  types:
+    actions: bank_action
+    dataScope: account_scope
+    pii: pii_field
+    approval: payment_approval
+  # Extra labels/annotations on backend pods, for the PlainID sidecar injector if its package needs them.
+  podLabels: {}
+  podAnnotations: {}
+
+lab:
+  enabled: true
+
+database:
+  name: kestrel
+  adminUser: postgres
+  # Leave empty to generate random passwords (kept across upgrades).
+  existingSecret: ""       # keys: admin-password, app-password, pip-password
+  inCluster:
+    enabled: true
+    image: postgres:16.4
+    storage: 10Gi
+    storageClass: gp3
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+  # Used when inCluster.enabled is false (for example Amazon RDS).
+  external:
+    host: ""
+    port: 5432
+    sslmode: require
+
+backend:
+  image: kestrel-backend
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 160Mi }
+    limits: { memory: 512Mi }
+  services:
+    accounts-svc:  { module: "bank.services.accounts:app" }
+    customers-svc: { module: "bank.services.customers:app" }
+    payments-svc:  { module: "bank.services.payments:app" }
+    reporting-svc: { module: "bank.services.reporting:app" }
+
+frontend:
+  image: kestrel-frontend
+  replicas: 2
+  environmentLabel: ""      # optional banner text, e.g. "Demo environment"
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+istio:
+  enabled: true
+  gateway:
+    create: true
+    selector: { istio: ingressgateway }
+  # true = accept any Host header (needed for kubectl port-forward to http://localhost:8080)
+  matchAnyHost: false
+  requestAuthentication: true   # mesh validates user JWTs at every backend sidecar
+  mtlsStrict: true              # service-to-service traffic must be mutual TLS

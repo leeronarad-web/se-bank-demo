@@ -1,0 +1,56 @@
+# Local development: Postgres + the four services + an nginx gateway on :8080.
+# Run the frontend separately with `cd frontend && npm run dev` (it proxies /api to :8080).
+# Copy local/.env.example to .env first. Sign-in still uses your Cognito pool.
+x-backend: &backend
+  build: ./services
+  image: kestrel-backend:dev
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+  environment: &backend-env
+    DATABASE_URL: postgresql://bank_app:app-local@postgres:5432/kestrel
+    COGNITO_ISSUER: ${COGNITO_ISSUER}
+    USER_CLIENT_IDS: ${USER_CLIENT_IDS}
+    SERVICE_AUTH_MODE: header          # local only: services name themselves with X-Service-Name
+    SERVICE_URLS: '{"accounts-svc":"http://accounts:8000","customers-svc":"http://customers:8000","payments-svc":"http://payments:8000","reporting-svc":"http://reporting:8000"}'
+    AUTHZ_MODE: demo
+
+services:
+  postgres:
+    image: postgres:16.4
+    environment: { POSTGRES_DB: kestrel, POSTGRES_PASSWORD: admin-local }
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 3s, retries: 20 }
+
+  migrate:
+    build: ./services
+    image: kestrel-backend:dev
+    command: ["python", "-m", "bank.migrate"]
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://postgres:admin-local@postgres:5432/kestrel
+      APP_DB_PASSWORD: app-local
+      PIP_DB_PASSWORD: pip-local
+    depends_on: { postgres: { condition: service_healthy } }
+
+  accounts:
+    <<: *backend
+    environment: { <<: *backend-env, SERVICE_NAME: accounts-svc, SERVICE_MODULE: "bank.services.accounts:app" }
+  customers:
+    <<: *backend
+    environment: { <<: *backend-env, SERVICE_NAME: customers-svc, SERVICE_MODULE: "bank.services.customers:app" }
+  payments:
+    <<: *backend
+    environment: { <<: *backend-env, SERVICE_NAME: payments-svc, SERVICE_MODULE: "bank.services.payments:app" }
+  reporting:
+    <<: *backend
+    environment: { <<: *backend-env, SERVICE_NAME: reporting-svc, SERVICE_MODULE: "bank.services.reporting:app" }
+
+  gateway:
+    image: nginx:1.27-alpine
+    ports: ["8080:80"]
+    volumes: ["./local/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [accounts, customers, payments, reporting]
+
+volumes:
+  pgdata:

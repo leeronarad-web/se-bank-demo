@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+values.cognito.yaml
+__pycache__/
+
+# Filled-in PlainID files hold secrets
+infra/plainid/kestrel-sidecar.yaml
+infra/plainid/paa-platform-entities.yaml

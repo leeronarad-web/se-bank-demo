@@ -1,0 +1,72 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.backend.services }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels: {{- include "kb.labels" $root | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "kb.labels" $root | nindent 4 }}
+    app: {{ $name }}
+spec:
+  selector: { app: {{ $name }} }
+  ports:
+    - { name: http, port: 8000, targetPort: 8000, appProtocol: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "kb.labels" $root | nindent 4 }}
+    app: {{ $name }}
+spec:
+  replicas: {{ $root.Values.backend.replicas }}
+  selector:
+    matchLabels: { app: {{ $name }} }
+  template:
+    metadata:
+      labels:
+        app: {{ $name }}
+        version: {{ $root.Values.image.tag | quote }}
+        {{- with $root.Values.plainid.podLabels }}{{ toYaml . | nindent 8 }}{{- end }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmap-backend.yaml") $root | sha256sum | trunc 16 }}
+        {{- with $root.Values.plainid.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      containers:
+        - name: app
+          image: {{ include "kb.image" (list $root $root.Values.backend.image) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: kestrel-backend } }]
+          env:
+            - { name: SERVICE_NAME, value: {{ $name }} }
+            - { name: SERVICE_MODULE, value: {{ $svc.module | quote }} }
+            - name: DB_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "kb.dbSecret" $root }}, key: app-password } }
+            - name: DATABASE_URL
+              value: "postgresql://bank_app:$(DB_APP_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSLMODE)"
+            - name: SERVICE_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: {{ $name }}-client-id } }
+            - name: SERVICE_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: {{ $name }}-client-secret } }
+            - name: SERVICE_CLIENT_IDS
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: client-id-map } }
+            {{- if $root.Values.plainid.credentialsSecret }}
+            - name: PLAINID_CLIENT_ID
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.plainid.credentialsSecret }}, key: clientId } }
+            - name: PLAINID_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.plainid.credentialsSecret }}, key: clientSecret } }
+            {{- end }}
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }
+          resources: {{- toYaml $root.Values.backend.resources | nindent 12 }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+{{- end }}

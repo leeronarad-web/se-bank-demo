@@ -1,0 +1,6 @@
+Kestrel Bank {{ .Chart.AppVersion }} is deploying to namespace {{ .Release.Namespace }} (policy mode: {{ .Values.authz.mode }}).
+
+  kubectl -n {{ .Release.Namespace }} get pods
+  kubectl -n {{ .Release.Namespace }} logs job/kestrel-migrate     # until the hook job is cleaned up
+
+Open https://{{ .Values.host }} (or port-forward the Istio ingress gateway to http://localhost:8080).

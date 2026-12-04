@@ -1,0 +1,62 @@
+{{- if .Values.istio.enabled }}
+{{- if .Values.istio.gateway.create }}
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: kestrel
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  selector: {{- toYaml .Values.istio.gateway.selector | nindent 4 }}
+  servers:
+    # TLS ends at the AWS load balancer; both of its listeners (80, 443) forward here.
+    - port: { number: 80, name: http, protocol: HTTP }
+      hosts: {{ if .Values.istio.matchAnyHost }}["*"]{{ else }}[{{ .Values.host | quote }}]{{ end }}
+---
+{{- end }}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: kestrel
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  hosts: {{ if .Values.istio.matchAnyHost }}["*"]{{ else }}[{{ .Values.host | quote }}]{{ end }}
+  gateways: [kestrel]
+  http:
+    - match: [{ uri: { exact: /api/me } }, { uri: { prefix: /api/accounts } }]
+      route: [{ destination: { host: accounts-svc, port: { number: 8000 } } }]
+    - match: [{ uri: { prefix: /api/customers } }]
+      route: [{ destination: { host: customers-svc, port: { number: 8000 } } }]
+    - match: [{ uri: { prefix: /api/payments } }]
+      route: [{ destination: { host: payments-svc, port: { number: 8000 } } }]
+    - match: [{ uri: { prefix: /api/reports } }]
+      route: [{ destination: { host: reporting-svc, port: { number: 8000 } } }]
+    - match: [{ uri: { prefix: /internal } }]   # never reachable from outside
+      directResponse: { status: 404 }
+    - route: [{ destination: { host: kestrel-frontend, port: { number: 80 } } }]
+{{- if .Values.istio.requestAuthentication }}
+---
+# Rejects requests whose Authorization token isn't a valid Cognito JWT (requests without
+# a token pass through; the services return 401 for those).
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: cognito-jwt
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  # Namespace-wide: every sidecar in this namespace validates Cognito tokens.
+  jwtRules:
+    - issuer: {{ .Values.cognito.issuer | quote }}
+      jwksUri: {{ printf "%s/.well-known/jwks.json" .Values.cognito.issuer | quote }}
+      forwardOriginalToken: true
+{{- end }}
+{{- if .Values.istio.mtlsStrict }}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  mtls: { mode: STRICT }
+{{- end }}
+{{- end }}

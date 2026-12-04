@@ -1,0 +1,39 @@
+# eksctl create cluster -f infra/eks/cluster.yaml
+# Pick the newest Kubernetes version in EKS standard support (older ones bill extended support).
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata:
+  name: kestrel
+  region: us-east-1
+  version: "1.34"
+
+iam:
+  withOIDC: true
+  podIdentityAssociations:
+    # IAM for the AWS Load Balancer Controller (creates the NLB in front of Istio)
+    - namespace: kube-system
+      serviceAccountName: aws-load-balancer-controller
+      createServiceAccount: true
+      wellKnownPolicies:
+        awsLoadBalancerController: true
+
+addonsConfig:
+  autoApplyPodIdentityAssociations: true
+
+addons:
+  - name: vpc-cni
+  - name: coredns
+  - name: kube-proxy
+  - name: eks-pod-identity-agent
+  - name: aws-ebs-csi-driver        # volumes for the in-cluster Postgres
+    useDefaultPodIdentityAssociations: true
+
+managedNodeGroups:
+  - name: workers
+    instanceType: m6i.large
+    minSize: 2
+    desiredCapacity: 3
+    maxSize: 5
+    volumeSize: 50
+    privateNetworking: true
+    labels: { role: workers }
