@@ -8,3 +8,10 @@ __pycache__/
 # Filled-in PlainID files hold secrets
 infra/plainid/kestrel-sidecar.yaml
 infra/plainid/paa-platform-entities.yaml
+infra/plainid/mcp-gateway-values.yaml
+
+# Terraform state and local settings
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars

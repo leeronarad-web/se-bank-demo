@@ -1,0 +1,7 @@
+# cp terraform.tfvars.example terraform.tfvars, then fill in. No secrets here.
+region                = "us-east-2"
+cognito_discovery_url = "https://cognito-idp.us-east-2.amazonaws.com/us-east-2_XXXXXXXXX/.well-known/openid-configuration"
+ui_client_id          = "xxxxxxxxxxxxxxxxxxxxxxxxxx"
+mcp_endpoint          = "https://mcp.bank.example.com/mcp"
+# PlainID AgentCore Gateway Authorizer Lambda; leave empty if PlainID's stack attaches it.
+interceptor_lambda_arn = ""

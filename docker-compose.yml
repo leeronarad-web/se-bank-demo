@@ -1,4 +1,4 @@
-# Local development: Postgres + the four services + an nginx gateway on :8080.
+# Local development: Postgres + the four services (+ kestrel-mcp and the assistant) + an nginx gateway on :8080.
 # Run the frontend separately with `cd frontend && npm run dev` (it proxies /api to :8080).
 # Copy local/.env.example to .env first. Sign-in still uses your Cognito pool.
 x-backend: &backend
@@ -12,7 +12,7 @@ x-backend: &backend
     COGNITO_ISSUER: ${COGNITO_ISSUER}
     USER_CLIENT_IDS: ${USER_CLIENT_IDS}
     SERVICE_AUTH_MODE: header          # local only: services name themselves with X-Service-Name
-    SERVICE_URLS: '{"accounts-svc":"http://accounts:8000","customers-svc":"http://customers:8000","payments-svc":"http://payments:8000","reporting-svc":"http://reporting:8000"}'
+    SERVICE_URLS: &service-urls '{"accounts-svc":"http://accounts:8000","customers-svc":"http://customers:8000","payments-svc":"http://payments:8000","reporting-svc":"http://reporting:8000"}'
     AUTHZ_MODE: demo
 
 services:
@@ -46,11 +46,43 @@ services:
     <<: *backend
     environment: { <<: *backend-env, SERVICE_NAME: reporting-svc, SERVICE_MODULE: "bank.services.reporting:app" }
 
+  # AI assistant. DEV ONLY: here MCP_URL points straight at kestrel-mcp, with no PlainID MCP Gateway
+  # in between, so every user gets every tool (data-level policy still applies). In the cluster the
+  # assistant always goes through the gateway. Needs BEDROCK_MODEL_ID and AWS credentials in your shell
+  # (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY/AWS_SESSION_TOKEN); without them the assistant answers 503.
+  kestrel-mcp:
+    build: ./services
+    image: kestrel-backend:dev
+    restart: unless-stopped
+    environment:
+      SERVICE_NAME: kestrel-mcp
+      SERVICE_MODULE: "bank.services.mcp_server:app"
+      SERVICE_URLS: *service-urls        # no database settings: kestrel-mcp only calls the REST API
+      MCP_ALLOWED_HOSTS: "kestrel-mcp,kestrel-mcp:*,localhost:*,127.0.0.1:*"
+    depends_on: [accounts, customers, payments, reporting]
+  assistant:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      SERVICE_NAME: assistant-svc
+      SERVICE_MODULE: "bank.services.assistant:app"
+      MCP_URL: http://kestrel-mcp:8000/mcp   # dev only: bypasses the PlainID MCP Gateway
+      # "plainid" = check tools with a PlainID runtime here (also set PLAINID_TOOLS_RUNTIME_URL, PLAINID_CLIENT_ID)
+      ASSISTANT_TOOL_AUTHZ: ${ASSISTANT_TOOL_AUTHZ:-gateway}
+      PLAINID_TOOLS_RUNTIME_URL: ${PLAINID_TOOLS_RUNTIME_URL:-}
+      PLAINID_CLIENT_ID: ${PLAINID_CLIENT_ID:-}
+      BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-}
+      AWS_REGION: ${AWS_REGION:-us-east-2}
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      AGENT_TOKEN: ${AGENT_TOKEN:-}
+
   gateway:
     image: nginx:1.27-alpine
     ports: ["8080:80"]
     volumes: ["./local/nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
-    depends_on: [accounts, customers, payments, reporting]
+    depends_on: [accounts, customers, payments, reporting, assistant]
 
 volumes:
   pgdata:

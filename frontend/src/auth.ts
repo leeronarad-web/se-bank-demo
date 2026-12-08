@@ -12,9 +12,12 @@ export const oidcConfig: AuthProviderProps = {
   automaticSilentRenew: true,
   userStore: new WebStorageStateStore({ store: window.sessionStorage }),
   onSigninCallback: () => {
-    const back = sessionStorage.getItem("kestrel.returnTo") || "/";
+    const saved = sessionStorage.getItem("kestrel.returnTo");
     sessionStorage.removeItem("kestrel.returnTo");
+    const back = saved && saved !== "/callback" ? saved : "/";
     window.history.replaceState({}, document.title, back);
+    // replaceState doesn't fire popstate: tell the router, or it keeps rendering /callback.
+    window.dispatchEvent(new PopStateEvent("popstate"));
   },
 };
 

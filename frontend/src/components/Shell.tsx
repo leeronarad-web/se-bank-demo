@@ -4,9 +4,11 @@ import { config } from "../config";
 import { personaById, personas } from "../personas";
 import { navigate } from "../router";
 import { can, type Me } from "../scope";
-import { IconActivity, IconChart, IconFlask, IconHome, IconLock, IconLogout, IconSend, IconShield, IconSwap, IconUsers, IconWallet } from "./icons";
+import { AssistantPanel } from "./AssistantPanel";
+import { IconActivity, IconChart, IconFlask, IconHome, IconKey, IconLock, IconLogout, IconSend, IconShield, IconSpark, IconSwap, IconUsers, IconWallet } from "./icons";
 import { KestrelMark } from "./Kestrel";
 import { ScopeRibbon } from "./ScopeRibbon";
+import { TokenPanel } from "./TokenPanel";
 import { TracePanel } from "./TracePanel";
 
 const NAV = [
@@ -28,7 +30,15 @@ interface Props {
 }
 
 export function Shell({ me, path, onSwitch, onSignOut, children }: Props) {
-  const [traceOpen, setTraceOpen] = useState(false);
+  type Panel = "trace" | "assistant" | "token";
+  const [panel, setPanel] = useState<Panel | null>(null);
+  // Once opened, the assistant stays mounted (hidden when closed) so the conversation survives
+  // switching panels. It lives in component state only.
+  const [assistantMounted, setAssistantMounted] = useState(false);
+  const toggle = (p: Panel) => {
+    if (p === "assistant") setAssistantMounted(true);
+    setPanel((cur) => (cur === p ? null : p));
+  };
   const [menuOpen, setMenuOpen] = useState(false);
   const trace = useTrace();
   const denials = trace.filter((t) => t.status === 403).length;
@@ -36,7 +46,7 @@ export function Shell({ me, path, onSwitch, onSignOut, children }: Props) {
   const active = (to: string) => (to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`));
 
   return (
-    <div className={`shell ${traceOpen ? "has-trace" : ""}`}>
+    <div className={`shell ${panel ? "has-trace" : ""} ${panel === "token" || panel === "assistant" ? "has-token" : ""}`}>
       <nav className="rail" aria-label="Main">
         <a className="rail__brand" href="/" onClick={(e) => { e.preventDefault(); navigate("/"); }}>
           <KestrelMark size={30} />
@@ -83,17 +93,29 @@ export function Shell({ me, path, onSwitch, onSignOut, children }: Props) {
       <div className="main">
         <div className="topbar">
           <ScopeRibbon me={me} />
-          <button className={`trace-btn ${denials ? "has-denials" : ""}`} onClick={() => setTraceOpen((o) => !o)} aria-expanded={traceOpen}>
+          <button className={`trace-btn ${denials ? "has-denials" : ""}`} onClick={() => toggle("trace")} aria-expanded={panel === "trace"}>
             <IconActivity size={16} /> Access trace
             <span className="trace-btn__count">{trace.length}</span>
             {denials > 0 && <span className="trace-btn__deny">{denials} denied</span>}
+          </button>
+          <button className={`trace-btn ${panel === "assistant" ? "is-on" : ""}`} onClick={() => toggle("assistant")} aria-expanded={panel === "assistant"}>
+            <IconSpark size={16} /> Assistant
+          </button>
+          <button className={`trace-btn ${panel === "token" ? "is-on" : ""}`} onClick={() => toggle("token")} aria-expanded={panel === "token"}>
+            <IconKey size={16} /> User token
           </button>
         </div>
         {config.environmentLabel && <div className="envbar">{config.environmentLabel}</div>}
         <main className="content">{children}</main>
       </div>
 
-      {traceOpen && <TracePanel onClose={() => setTraceOpen(false)} />}
+      {panel === "trace" && <TracePanel onClose={() => setPanel(null)} />}
+      {assistantMounted && (
+        <div className="panel-slot" hidden={panel !== "assistant"}>
+          <AssistantPanel onClose={() => setPanel(null)} />
+        </div>
+      )}
+      {panel === "token" && <TokenPanel onClose={() => setPanel(null)} />}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { ScopeContext, type Me } from "./scope";
 
 function Page({ path }: { path: string }) {
   let p;
-  if (path === "/") return <Overview />;
+  if (path === "/" || path === "/callback") return <Overview />;
   if (path === "/customers") return <Customers />;
   if ((p = match("/customers/:id", path))) return <CustomerDetail id={p.id} />;
   if (path === "/accounts") return <Accounts />;

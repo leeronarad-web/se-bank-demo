@@ -23,6 +23,7 @@ spec:
       labels: { app: kestrel-frontend, version: {{ .Values.image.tag | quote }} }
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap-frontend.yaml") . | sha256sum | trunc 16 }}
+        {{- with .Values.frontend.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
     spec:
       containers:
         - name: web

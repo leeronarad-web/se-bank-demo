@@ -19,4 +19,6 @@ export const IconCheck = (p: P) => <S {...p}><path d="m5 12.5 4.5 4.5L19 7.5" />
 export const IconX = (p: P) => <S {...p}><path d="M6 6l12 12M18 6 6 18" /></S>;
 export const IconFlag = (p: P) => <S {...p}><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></S>;
 export const IconSnow = (p: P) => <S {...p}><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" /></S>;
+export const IconKey = (p: P) => <S {...p}><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M16.5 6.5l2.5 2.5M14 9l2 2" /></S>;
+export const IconSpark = (p: P) => <S {...p}><path d="M12 3.5 13.8 9 19.5 10.5 13.8 12 12 17.5 10.2 12 4.5 10.5 10.2 9z" /><path d="M18.5 16v4M16.5 18h4" /></S>;
 export const IconBack = (p: P) => <S {...p}><path d="M15 6l-6 6 6 6" /></S>;

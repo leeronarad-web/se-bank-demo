@@ -13,6 +13,53 @@ spec:
       hosts: {{ if .Values.istio.matchAnyHost }}["*"]{{ else }}[{{ .Values.host | quote }}]{{ end }}
 ---
 {{- end }}
+{{- if .Values.assistant.enabled }}
+# kestrel-mcp has no route from outside. This policy lets in only its one caller, and only on /mcp:
+#   toolAuthz gateway - the PlainID MCP Gateway's service account (it lists tools at startup with no
+#                       user token; kestrel-mcp itself refuses tools/call without one);
+#   toolAuthz plainid - assistant-svc's service account (it checks each tool call with PlainID first).
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: kestrel-mcp-only-from-gateway
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app: kestrel-mcp }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            {{- if eq .Values.assistant.toolAuthz "plainid" }}
+            principals: [{{ printf "cluster.local/ns/%s/sa/assistant-svc" .Release.Namespace | quote }}]
+            {{- else }}
+            principals: [{{ printf "cluster.local/ns/%s/sa/%s" .Values.assistant.mcpGateway.namespace .Values.assistant.mcpGateway.serviceAccount | quote }}]
+            {{- end }}
+      to:
+        - operation: { paths: ["/mcp"] }
+{{- if .Values.istio.requestAuthentication }}
+---
+# kestrel-mcp: a user token may arrive in X-End-User-Token (raw) or Authorization (Bearer).
+# Either must be a valid Cognito JWT; a request with neither passes to kestrel-mcp's own check.
+apiVersion: security.istio.io/v1
+kind: RequestAuthentication
+metadata:
+  name: kestrel-mcp-user-token
+  labels: {{- include "kb.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app: kestrel-mcp }
+  jwtRules:
+    - issuer: {{ .Values.cognito.issuer | quote }}
+      jwksUri: {{ printf "%s/.well-known/jwks.json" .Values.cognito.issuer | quote }}
+      fromHeaders:
+        - name: X-End-User-Token
+        - name: Authorization
+          prefix: "Bearer "
+      forwardOriginalToken: true
+{{- end }}
+---
+{{- end }}
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
@@ -30,6 +77,12 @@ spec:
       route: [{ destination: { host: payments-svc, port: { number: 8000 } } }]
     - match: [{ uri: { prefix: /api/reports } }]
       route: [{ destination: { host: reporting-svc, port: { number: 8000 } } }]
+    {{- if .Values.assistant.enabled }}
+    # kestrel-mcp is never routed from outside: only the PlainID MCP Gateway calls it, in-cluster.
+    - match: [{ uri: { prefix: /api/assistant } }]
+      route: [{ destination: { host: assistant-svc, port: { number: 8000 } } }]
+      timeout: 300s
+    {{- end }}
     - match: [{ uri: { prefix: /internal } }]   # never reachable from outside
       directResponse: { status: 404 }
     - route: [{ destination: { host: kestrel-frontend, port: { number: 80 } } }]

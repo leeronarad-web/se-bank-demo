@@ -1,0 +1,24 @@
+{{- /* Renders nothing: stops the install with a clear message when required settings are missing. */ -}}
+{{- if .Values.assistant.enabled }}
+{{- if not (has .Values.assistant.toolAuthz (list "gateway" "plainid")) }}
+{{- fail (printf "assistant.toolAuthz must be \"gateway\" or \"plainid\", not %q." (toString .Values.assistant.toolAuthz)) }}
+{{- end }}
+{{- if eq .Values.assistant.toolAuthz "plainid" }}
+{{- if not (and .Values.assistant.plainidToolsRuntimeUrl .Values.assistant.toolsAsset .Values.assistant.toolsAction) }}
+{{- fail "assistant.toolAuthz is plainid: assistant.plainidToolsRuntimeUrl, assistant.toolsAsset and assistant.toolsAction are required." }}
+{{- end }}
+{{- if not (or .Values.plainid.clientId .Values.plainid.credentialsSecret) }}
+{{- fail "assistant.toolAuthz is plainid: set plainid.clientId (or plainid.credentialsSecret) to the scope's client ID; assistant-svc sends it to the PlainID runtime." }}
+{{- end }}
+{{- else }}
+{{- if not .Values.assistant.mcpUrl }}
+{{- fail "assistant.enabled is true but assistant.mcpUrl is empty: set it to the PlainID MCP Gateway's URL (default http://kestrel-mcp-gateway.kestrel-ai.svc.cluster.local:5235/mcp)." }}
+{{- end }}
+{{- if not (and .Values.assistant.mcpGateway.namespace .Values.assistant.mcpGateway.serviceAccount) }}
+{{- fail "assistant.mcpGateway.namespace and assistant.mcpGateway.serviceAccount are required: kestrel-mcp accepts calls only from that service account." }}
+{{- end }}
+{{- end }}
+{{- if not .Values.istio.enabled }}
+{{- fail "assistant.enabled needs istio.enabled: only the mesh restricts who may call kestrel-mcp." }}
+{{- end }}
+{{- end }}

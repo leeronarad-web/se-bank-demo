@@ -1,11 +1,21 @@
 {{- $root := . }}
 {{- range $name, $svc := .Values.backend.services }}
+{{- if include "kb.serviceEnabled" (list $root $svc) }}
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: {{ $name }}
   labels: {{- include "kb.labels" $root | nindent 4 }}
+  {{- if and (eq $name "assistant-svc") $root.Values.assistant.serviceAccountAnnotations }}
+  annotations: {{- toYaml $root.Values.assistant.serviceAccountAnnotations | nindent 4 }}
+  {{- end }}
+{{- with $svc.imagePullSecrets }}
+imagePullSecrets:
+  {{- range . }}
+  - name: {{ . }}
+  {{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -33,10 +43,10 @@ spec:
       labels:
         app: {{ $name }}
         version: {{ $root.Values.image.tag | quote }}
-        {{- with $root.Values.plainid.podLabels }}{{ toYaml . | nindent 8 }}{{- end }}
+        {{- with (hasKey $svc "podLabels" | ternary $svc.podLabels $root.Values.plainid.podLabels) }}{{ toYaml . | nindent 8 }}{{- end }}
       annotations:
         checksum/config: {{ include (print $root.Template.BasePath "/configmap-backend.yaml") $root | sha256sum | trunc 16 }}
-        {{- with $root.Values.plainid.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+        {{- with (merge (deepCopy (default dict $svc.podAnnotations)) $root.Values.plainid.podAnnotations) }}{{ toYaml . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ $name }}
       securityContext: { runAsNonRoot: true, runAsUser: 10001 }
@@ -49,24 +59,52 @@ spec:
           env:
             - { name: SERVICE_NAME, value: {{ $name }} }
             - { name: SERVICE_MODULE, value: {{ $svc.module | quote }} }
+            {{- if not (and (hasKey $svc "database") (not $svc.database)) }}
             - name: DB_APP_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ include "kb.dbSecret" $root }}, key: app-password } }
             - name: DATABASE_URL
               value: "postgresql://bank_app:$(DB_APP_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=$(DB_SSLMODE)"
+            {{- end }}
+            {{- if not (and (hasKey $svc "serviceCredentials") (not $svc.serviceCredentials)) }}
             - name: SERVICE_CLIENT_ID
               valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: {{ $name }}-client-id } }
             - name: SERVICE_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: {{ $name }}-client-secret } }
             - name: SERVICE_CLIENT_IDS
               valueFrom: { secretKeyRef: { name: {{ $root.Values.cognito.serviceCredentialsSecret }}, key: client-id-map } }
+            {{- end }}
             {{- if $root.Values.plainid.credentialsSecret }}
             - name: PLAINID_CLIENT_ID
               valueFrom: { secretKeyRef: { name: {{ $root.Values.plainid.credentialsSecret }}, key: clientId } }
             - name: PLAINID_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: {{ $root.Values.plainid.credentialsSecret }}, key: clientSecret } }
             {{- end }}
+            {{- if eq $name "assistant-svc" }}
+            - { name: ASSISTANT_TOOL_AUTHZ, value: {{ $root.Values.assistant.toolAuthz | quote }} }
+            {{- if eq $root.Values.assistant.toolAuthz "plainid" }}
+            # assistant-svc authorizes tools with the PlainID runtime and calls kestrel-mcp directly
+            - { name: MCP_URL, value: {{ printf "http://kestrel-mcp.%s.svc.cluster.local:8000/mcp" $root.Release.Namespace | quote }} }
+            - { name: PLAINID_TOOLS_RUNTIME_URL, value: {{ $root.Values.assistant.plainidToolsRuntimeUrl | quote }} }
+            - { name: ASSISTANT_TOOLS_ASSET, value: {{ $root.Values.assistant.toolsAsset | quote }} }
+            - { name: ASSISTANT_TOOLS_ACTION, value: {{ $root.Values.assistant.toolsAction | quote }} }
+            {{- else }}
+            - { name: MCP_URL, value: {{ $root.Values.assistant.mcpUrl | quote }} }   # the PlainID MCP Gateway
+            {{- end }}
+            - { name: BEDROCK_MODEL_ID, value: {{ $root.Values.assistant.bedrockModelId | quote }} }
+            - { name: AWS_REGION, value: {{ $root.Values.assistant.awsRegion | quote }} }
+            {{- with $root.Values.assistant.agentTokenSecret }}
+            - name: AGENT_TOKEN
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: agent-token } }
+            {{- end }}
+            {{- end }}
+            {{- if eq $name "kestrel-mcp" }}
+            - name: MCP_ALLOWED_HOSTS
+              # in-cluster names; the gateway calls kestrel-mcp.<namespace>.svc.cluster.local:8000
+              value: {{ printf "kestrel-mcp,kestrel-mcp:*,kestrel-mcp.%[1]s:*,kestrel-mcp.%[1]s.svc:*,kestrel-mcp.%[1]s.svc.cluster.local:*" $root.Release.Namespace | quote }}
+            {{- end }}
           readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 10 }
           livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }
           resources: {{- toYaml $root.Values.backend.resources | nindent 12 }}
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+{{- end }}
 {{- end }}

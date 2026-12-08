@@ -1,0 +1,47 @@
+# Values for PlainID's MCP Gateway chart (oci://registry.plainid.io/helm/mcp-gateway, version 1.0.6),
+# release kestrel-mcp-gateway in namespace kestrel-ai. See infra/plainid/README.md.
+#
+#   cp infra/plainid/mcp-gateway-values.example.yaml infra/plainid/mcp-gateway-values.yaml   # git-ignored
+#   # fill in toolsAsset and clientID
+#   helm upgrade --install kestrel-mcp-gateway oci://registry.plainid.io/helm/mcp-gateway --version 1.0.6 \
+#     -n kestrel-ai -f infra/plainid/mcp-gateway-values.yaml
+
+# Fixed names: the Kestrel chart points assistant-svc at
+# http://kestrel-mcp-gateway.kestrel-ai.svc.cluster.local:5235/mcp and lets only
+# cluster.local/ns/kestrel-ai/sa/kestrel-mcp-gateway call kestrel-mcp.
+fullnameOverride: kestrel-mcp-gateway
+serviceAccount:
+  create: true
+  name: kestrel-mcp-gateway
+
+imagePullSecrets:
+  - name: plainid-acr        # pull secret for registry.plainid.io in namespace kestrel-ai
+
+podAnnotations:
+  sidecar.istio.io/nativeSidecar: "false"
+
+service:
+  port: 5235                 # matches mcpProxy.addr below
+
+plainIDConfig:
+  config.yaml: |
+    mcpServers:
+      kestrel:
+        url: "http://kestrel-mcp.kestrel.svc.cluster.local:8000/mcp"
+        transportType: "streamable-http"
+        # What reaches kestrel-mcp: the user's token (both forms) and the optional agent token.
+        headersToForward:
+          - "Authorization"
+          - "X-End-User-Token"
+          - "X-Agent-Token"
+    plainID:
+      # The in-cluster PAA runtime (hybrid). The scope's Scope Auth Method is Authorization JWT:
+      # the user's Cognito token (Authorization) is the credential, so no secret.
+      runtimeBaseURL: "http://plainid-plainid-paa-runtime.plainid.svc.cluster.local/api"
+      toolsAsset: "<tools asset type name>"   # the asset type holding the MCP tools (README step 3)
+      clientID: "<scope client ID>"
+      clientSecret: ""
+      headersToForward:
+        - "Authorization"
+    mcpProxy:
+      addr: ":5235"

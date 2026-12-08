@@ -33,6 +33,14 @@ export function useTrace() {
 }
 export const clearTrace = () => { traces = []; emit(); };
 
+/** Add a call made outside api() (the assistant's stream and its tool calls) to the trace. */
+export function recordTrace(entry: Omit<TraceEntry, "id" | "at">) {
+  traces = [{ id: ++traceSeq, at: Date.now(), ...entry }, ...traces].slice(0, 80);
+  emit();
+}
+
+export const apiUrl = (path: string) => `${config.apiBaseUrl}${path}`;
+
 // ---- token supplier (set by App once the user is signed in) ----
 let getToken: () => string | undefined = () => undefined;
 export const setTokenSupplier = (fn: () => string | undefined) => { getToken = fn; };
@@ -75,11 +83,10 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   const reason = status >= 400 || status === 0
     ? String(detail.reason ?? detail.error ?? (status === 403 ? "Access denied" : `HTTP ${status}`))
     : undefined;
-  traces = [{
-    id: ++traceSeq, at: Date.now(), method, path, status, ms: Math.round(performance.now() - started),
+  recordTrace({
+    method, path, status, ms: Math.round(performance.now() - started),
     reason, masked: status < 300 ? collectMasked(body) : undefined,
-  }, ...traces].slice(0, 80);
-  emit();
+  });
   if (status >= 200 && status < 300) return body as T;
   throw {
     status,
@@ -89,8 +96,13 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   } satisfies ApiError;
 }
 
+// Last good response per path. Pages render it at once and refresh in the background
+// (stale-while-revalidate), so going back to a page doesn't wait on the whole
+// policy + service chain again. Cleared on a full reload, which a persona switch does.
+const responseCache = new Map<string, unknown>();
+
 export function useApi<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => (path ? (responseCache.get(path) as T | undefined) ?? null : null));
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(Boolean(path));
   const seq = useRef(0);
@@ -98,11 +110,14 @@ export function useApi<T>(path: string | null) {
   const load = useCallback(async () => {
     if (!path) return;
     const mine = ++seq.current;
+    if (responseCache.has(path)) setData(responseCache.get(path) as T);
     setLoading(true);
     try {
       const d = await api<T>(path);
+      responseCache.set(path, d);
       if (mine === seq.current) { setData(d); setError(null); }
     } catch (e) {
+      responseCache.delete(path);
       if (mine === seq.current) { setError(e as ApiError); setData(null); }
     } finally {
       if (mine === seq.current) setLoading(false);

@@ -62,5 +62,29 @@ class Settings:
 
     lab_enabled: bool = field(default_factory=lambda: _bool("LAB_ENABLED", True))
 
+    # AI assistant (assistant-svc). Empty BEDROCK_MODEL_ID or MCP_URL = not configured (503).
+    # Who authorizes tools (ASSISTANT_TOOL_AUTHZ):
+    #   gateway - MCP_URL is the PlainID MCP Gateway, which filters and refuses tools (pointing it straight at
+    #             kestrel-mcp in this mode is for local dev only: every tool is allowed).
+    #   plainid - MCP_URL is kestrel-mcp itself; assistant-svc asks the PlainID runtime (PLAINID_TOOLS_RUNTIME_URL)
+    #             which tools to offer, and rechecks every call (bank/tool_authz.py).
+    tool_authz: str = field(default_factory=lambda: _env("ASSISTANT_TOOL_AUTHZ", "gateway"))
+    plainid_tools_runtime_url: str = field(default_factory=lambda: _env("PLAINID_TOOLS_RUNTIME_URL"))
+    assistant_tools_asset: str = field(default_factory=lambda: _env("ASSISTANT_TOOLS_ASSET", "tools"))
+    assistant_tools_action: str = field(default_factory=lambda: _env("ASSISTANT_TOOLS_ACTION", "call"))
+    mcp_url: str = field(default_factory=lambda: _env("MCP_URL"))
+    bedrock_model_id: str = field(default_factory=lambda: _env("BEDROCK_MODEL_ID"))
+    aws_region: str = field(default_factory=lambda: _env("AWS_REGION", "us-east-2"))
+    # Optional agent identity for PlainID's AI Agent Registry, sent as X-Agent-Token on MCP calls.
+    agent_token: str = field(default_factory=lambda: _env("AGENT_TOKEN"))
+    assistant_max_tool_calls: int = field(default_factory=lambda: int(_env("ASSISTANT_MAX_TOOL_CALLS", "8")))
+    assistant_rate_limit: int = field(default_factory=lambda: int(_env("ASSISTANT_RATE_LIMIT", "20")))
+    assistant_rate_window_seconds: int = field(default_factory=lambda: int(_env("ASSISTANT_RATE_WINDOW_SECONDS", "600")))
+
+    # kestrel-mcp: Host headers it answers to (DNS-rebinding protection of the MCP SDK); the chart
+    # adds the namespace-qualified cluster names the gateway uses.
+    mcp_allowed_hosts: tuple = field(default_factory=lambda: tuple(h.strip() for h in _env(
+        "MCP_ALLOWED_HOSTS", "kestrel-mcp,kestrel-mcp:*,localhost:*,127.0.0.1:*").split(",") if h.strip()))
+
 
 settings = Settings()

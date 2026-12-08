@@ -26,9 +26,18 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
 {{- end }}
 
 {{- define "kb.serviceUrls" -}}
+{{- $root := . -}}
 {{- $urls := dict -}}
-{{- range $name, $_ := .Values.backend.services -}}
+{{- range $name, $svc := .Values.backend.services -}}
+{{- if include "kb.serviceEnabled" (list $root $svc) -}}
 {{- $_ := set $urls $name (printf "http://%s:8000" $name) -}}
 {{- end -}}
+{{- end -}}
 {{- toJson $urls -}}
+{{- end }}
+
+{{/* "true" when a backend.services entry should render: no `requires`, or its values section is enabled. */}}
+{{- define "kb.serviceEnabled" -}}
+{{- $root := index . 0 -}}{{- $svc := index . 1 -}}
+{{- if or (not $svc.requires) (index $root.Values $svc.requires).enabled -}}true{{- end -}}
 {{- end }}

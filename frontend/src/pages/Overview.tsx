@@ -1,7 +1,7 @@
 import { useApi } from "../api";
 import { FlowChart } from "../components/charts";
 import { IconFlag } from "../components/icons";
-import { Badge, Empty, Money, PageHeader } from "../components/ui";
+import { Badge, Empty, Loading, Money, PageHeader } from "../components/ui";
 import { date, number, relative } from "../format";
 import { personaById } from "../personas";
 import { navigate } from "../router";
@@ -35,6 +35,8 @@ export function Overview() {
             denial, or open the Access lab.</p>
         </div>
       )}
+
+      {[summary, pending, accounts].some((r) => r.loading && !r.data) && <Loading label="Loading your book" />}
 
       {summary.data && (
         <section className="kpis" aria-label="Book in your scope">

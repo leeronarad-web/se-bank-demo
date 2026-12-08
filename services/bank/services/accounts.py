@@ -128,28 +128,34 @@ def summary(request: Request, caller: Caller = Depends(current_caller)):
     s = scope_for(user)
     where, params = s.sql_filter("a.region", "a.classification")
     usd = "CASE a.currency WHEN 'EUR' THEN 1.08 WHEN 'SGD' THEN 0.74 ELSE 1 END"  # fixed demo FX rates
-    by_region = db.fetch_all(f"""SELECT a.region, a.currency, count(*) AS accounts,
-                                        coalesce(sum(a.balance) FILTER (WHERE a.balance > 0), 0) AS deposits,
-                                        coalesce(-sum(a.balance) FILTER (WHERE a.balance < 0), 0) AS lending,
-                                        coalesce(sum(a.balance * {usd}) FILTER (WHERE a.balance > 0), 0) AS deposits_usd
-                                 FROM accounts a WHERE {where} GROUP BY a.region, a.currency ORDER BY a.region""", params)
-    by_type = db.fetch_all(f"""SELECT a.type, count(*) AS accounts, sum(a.balance * {usd}) AS balance_usd
-                               FROM accounts a WHERE {where} GROUP BY a.type ORDER BY a.type""", params)
-    spend = db.fetch_all(f"""SELECT t.category, -sum(t.amount * {usd}) AS spend_usd
-                             FROM transactions t JOIN accounts a ON a.id = t.account_id
-                             WHERE {where} AND t.amount < 0 AND t.category <> 'investments' AND t.posted_at > now() - interval '30 days'
-                             GROUP BY t.category ORDER BY spend_usd DESC""", params)
-    weekly = db.fetch_all(f"""SELECT date_trunc('week', t.posted_at)::date AS week,
-                                     coalesce(sum(t.amount * {usd}) FILTER (WHERE t.amount > 0), 0) AS inflow,
-                                     coalesce(-sum(t.amount * {usd}) FILTER (WHERE t.amount < 0), 0) AS outflow
-                              FROM transactions t JOIN accounts a ON a.id = t.account_id
-                              WHERE {where} AND t.posted_at > now() - interval '12 weeks'
-                              GROUP BY 1 ORDER BY 1""", params)
-    flagged = db.fetch_all(f"""SELECT t.id, t.account_id, t.posted_at, t.amount, t.currency, t.description, a.region
-                               FROM transactions t JOIN accounts a ON a.id = t.account_id
-                               WHERE {where} AND t.flagged ORDER BY t.posted_at DESC LIMIT 8""", params)
-    flagged_count = db.fetch_one(f"""SELECT count(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id
-                                     WHERE {where} AND t.flagged""", params)["n"]
+    # One pooled connection for all six queries instead of a checkout (and, when the pool is
+    # cold, a new connection) per query.
+    with db.conn() as c:
+        def q(sql: str) -> list[dict]:
+            return c.execute(sql, params).fetchall()
+
+        by_region = q(f"""SELECT a.region, a.currency, count(*) AS accounts,
+                                 coalesce(sum(a.balance) FILTER (WHERE a.balance > 0), 0) AS deposits,
+                                 coalesce(-sum(a.balance) FILTER (WHERE a.balance < 0), 0) AS lending,
+                                 coalesce(sum(a.balance * {usd}) FILTER (WHERE a.balance > 0), 0) AS deposits_usd
+                          FROM accounts a WHERE {where} GROUP BY a.region, a.currency ORDER BY a.region""")
+        by_type = q(f"""SELECT a.type, count(*) AS accounts, sum(a.balance * {usd}) AS balance_usd
+                        FROM accounts a WHERE {where} GROUP BY a.type ORDER BY a.type""")
+        spend = q(f"""SELECT t.category, -sum(t.amount * {usd}) AS spend_usd
+                      FROM transactions t JOIN accounts a ON a.id = t.account_id
+                      WHERE {where} AND t.amount < 0 AND t.category <> 'investments' AND t.posted_at > now() - interval '30 days'
+                      GROUP BY t.category ORDER BY spend_usd DESC""")
+        weekly = q(f"""SELECT date_trunc('week', t.posted_at)::date AS week,
+                              coalesce(sum(t.amount * {usd}) FILTER (WHERE t.amount > 0), 0) AS inflow,
+                              coalesce(-sum(t.amount * {usd}) FILTER (WHERE t.amount < 0), 0) AS outflow
+                       FROM transactions t JOIN accounts a ON a.id = t.account_id
+                       WHERE {where} AND t.posted_at > now() - interval '12 weeks'
+                       GROUP BY 1 ORDER BY 1""")
+        flagged = q(f"""SELECT t.id, t.account_id, t.posted_at, t.amount, t.currency, t.description, a.region
+                        FROM transactions t JOIN accounts a ON a.id = t.account_id
+                        WHERE {where} AND t.flagged ORDER BY t.posted_at DESC LIMIT 8""")
+        flagged_count = q(f"""SELECT count(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id
+                              WHERE {where} AND t.flagged""")[0]["n"]
     return jsonable({"byRegion": by_region, "byType": by_type, "spendByCategory": spend, "weeklyFlow": weekly,
                      "flagged": flagged, "flaggedCount": flagged_count, "basis": "USD at fixed demo rates",
                      "scope": s.as_dict()})

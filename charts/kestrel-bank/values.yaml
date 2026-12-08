@@ -3,7 +3,7 @@ host: bank.example.com
 
 image:
   registry: ""            # e.g. 123456789012.dkr.ecr.us-east-1.amazonaws.com
-  tag: "1.0.1"
+  tag: "1.0.3"
   pullPolicy: IfNotPresent
 
 # Filled by scripts/cognito-to-helm.sh from the IdP Terraform outputs.
@@ -69,11 +69,65 @@ backend:
   resources:
     requests: { cpu: 100m, memory: 160Mi }
     limits: { memory: 512Mi }
+  # Per-service options (all optional):
+  #   requires: <values section>   rendered only when <section>.enabled is true
+  #   serviceCredentials: false    no Cognito client-credentials env (service doesn't call /internal)
+  #   database: false              no database credentials
+  #   podLabels: {...}             replaces plainid.podLabels for this service ({} = none)
+  #   podAnnotations: {...}        merged over plainid.podAnnotations
+  #   imagePullSecrets: [...]      on the service account (PlainID injection pulls from PlainID's registry)
   services:
     accounts-svc:  { module: "bank.services.accounts:app" }
     customers-svc: { module: "bank.services.customers:app" }
     payments-svc:  { module: "bank.services.payments:app" }
     reporting-svc: { module: "bank.services.reporting:app" }
+    # AI assistant (assistant.enabled). The PlainID sidecar checks /api/assistant (bank_api asset "assistant").
+    # Its only database use is writing one audit row per question.
+    assistant-svc:
+      module: "bank.services.assistant:app"
+      requires: assistant
+      serviceCredentials: false
+      imagePullSecrets: [plainidregcred]
+      podAnnotations: { sidecar.istio.io/nativeSidecar: "false" }
+    # MCP server behind the PlainID MCP Gateway (its own release, namespace kestrel-ai), in-cluster only.
+    # No plainid-authz label: the gateway authorizes tool calls, and API enforcement would deny /mcp.
+    # Only the gateway's service account may call it (AuthorizationPolicy).
+    kestrel-mcp:
+      module: "bank.services.mcp_server:app"
+      requires: assistant
+      serviceCredentials: false
+      database: false
+      podLabels: {}
+      imagePullSecrets: [plainidregcred]
+      podAnnotations: { sidecar.istio.io/nativeSidecar: "false" }
+
+# AI assistant: chat panel -> assistant-svc -> PlainID MCP Gateway (release kestrel-mcp-gateway,
+#   namespace kestrel-ai) -> kestrel-mcp -> /api/*
+assistant:
+  enabled: false
+  bedrockModelId: ""         # Bedrock model or inference profile ID; empty = the assistant answers 503
+  awsRegion: us-east-2       # Bedrock region (credentials come from EKS Pod Identity, no keys)
+  # Who authorizes tools:
+  #   gateway - the PlainID MCP Gateway (mcpUrl, mcpGateway below) lists and refuses tools.
+  #   plainid - assistant-svc asks the PlainID runtime itself: the eligible tools per question
+  #             (token/v3), then a recheck before every call (permit-deny/v3); only PERMIT executes.
+  #             assistant-svc calls kestrel-mcp directly (http://kestrel-mcp.<namespace>.svc.cluster.local:8000/mcp)
+  #             and only assistant-svc's service account may; mcpUrl and mcpGateway are unused.
+  #             The scope client ID comes from plainid.clientId or plainid.credentialsSecret; no secret is sent.
+  toolAuthz: gateway
+  toolsAsset: tools          # plainid: the asset type holding the MCP tools (asset id = tool name)
+  toolsAction: call          # plainid: the action checked before each call
+  plainidToolsRuntimeUrl: http://plainid-plainid-paa-runtime.plainid/api   # plainid: the in-cluster PAA runtime
+  # gateway: the PlainID MCP Gateway's URL (see infra/plainid/mcp-gateway-values.example.yaml).
+  mcpUrl: http://kestrel-mcp-gateway.kestrel-ai.svc.cluster.local:5235/mcp
+  # gateway: where the gateway runs; kestrel-mcp accepts calls only from this service account.
+  mcpGateway:
+    namespace: kestrel-ai
+    serviceAccount: kestrel-mcp-gateway
+  serviceAccountAnnotations: {}   # e.g. eks.amazonaws.com/role-arn when using IRSA instead of Pod Identity
+  # Optional agent identity for PlainID's AI Agent Registry: a Secret with key agent-token,
+  # sent as X-Agent-Token on MCP calls. Empty = header omitted.
+  agentTokenSecret: ""
 
 frontend:
   image: kestrel-frontend
